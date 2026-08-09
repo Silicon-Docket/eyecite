@@ -1,8 +1,15 @@
 import hashlib
 import json
 import re
+from collections.abc import Iterable, Sequence
+from typing import TYPE_CHECKING, Any
 
 from lxml import etree
+
+if TYPE_CHECKING:
+    # Imported for type checking only: eyecite.models imports this module, so
+    # a runtime import here would be circular.
+    from eyecite.models import CitationBase
 
 REPORTERS_THAT_NEED_PAGE_CORRECTION = {"NY Slip Op", "Misc. 3d"}
 
@@ -153,23 +160,27 @@ def is_balanced_html(text: str) -> bool:
         return False
 
 
-def wrap_html_tags(text: str, before: str, after: str):
+def wrap_html_tags(text: str, before: str, after: str) -> str:
     """Wrap any html tags in text with before and after strings."""
     return re.sub(r"(<[^>]+>)", rf"{before}\1{after}", text)
 
 
-def hyperscan_match(regexes, text):
+def hyperscan_match(
+    regexes: Sequence[str], text: str
+) -> list[tuple[Any, ...]]:
     """Run regexes on text using hyperscan, for debugging."""
     # import here so the dependency is optional
     import hyperscan  # pylint: disable=import-outside-toplevel
 
     flags = [hyperscan.HS_FLAG_SOM_LEFTMOST] * len(regexes)
-    regexes = [regex.encode("utf8") for regex in regexes]
+    expressions = [regex.encode("utf8") for regex in regexes]
     hyperscan_db = hyperscan.Database()
-    hyperscan_db.compile(expressions=regexes, flags=flags)
-    matches = []
+    hyperscan_db.compile(expressions=expressions, flags=flags)
+    matches: list[tuple[Any, ...]] = []
 
-    def on_match(index, start, end, flags, context):
+    def on_match(
+        index: Any, start: Any, end: Any, flags: Any, context: Any
+    ) -> None:
         matches.append((index, start, end, flags, context))
 
     hyperscan_db.scan(text.encode("utf8"), on_match)
@@ -177,7 +188,11 @@ def hyperscan_match(regexes, text):
     return matches
 
 
-def dump_citations(citations, text, context_chars=30):
+def dump_citations(
+    citations: Iterable["CitationBase"],
+    text: str,
+    context_chars: int = 30,
+) -> str:
     """Dump citations extracted from text, for debugging. Example:
     >>> text = "blah. Foo v. Bar, 1 U.S. 1, 2 (1999). blah"
     >>> dump_citations(get_citations(text), text)
@@ -217,7 +232,7 @@ def dump_citations(citations, text, context_chars=30):
     return "\n".join(out)
 
 
-def hash_sha256(dictionary: dict) -> int:
+def hash_sha256(dictionary: dict[str, Any]) -> int:
     """Hash dictionaries in a deterministic way.
 
     :param dictionary: The dictionary to hash
@@ -331,7 +346,7 @@ def placeholder_markup(html: str) -> str:
     """
     tag_re = re.compile(r"<([\/a-z])[^>]+>")
 
-    def _replace(m: re.Match) -> str:
+    def _replace(m: "re.Match[str]") -> str:
         """Replace tags with placeholder tags"""
         tag = m.group(0)
         if tag.startswith("</"):

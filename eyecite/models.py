@@ -1,10 +1,11 @@
 import logging
 import re
 from collections import UserString
-from collections.abc import Callable, Hashable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import (
+    TYPE_CHECKING,
     Any,
     Optional,
     cast,
@@ -13,6 +14,11 @@ from typing import (
 from eyecite import clean_text
 from eyecite.annotate import SpanUpdater
 from eyecite.utils import REPORTERS_THAT_NEED_PAGE_CORRECTION, hash_sha256
+
+if TYPE_CHECKING:
+    # Imported for type checking only: eyecite.tokenizers imports this module,
+    # so a runtime import here would be circular.
+    from eyecite.tokenizers import Tokenizer
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +35,7 @@ class Reporter:
     source: str  # one of "reporters", "laws", "journals"
     is_scotus: bool = False
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if (
             self.cite_type == "federal" and "supreme" in self.name.lower()
         ) or "scotus" in self.cite_type.lower():
@@ -92,11 +98,11 @@ class CitationBase:
     span_end: int | None = None
     full_span_start: int | None = None
     full_span_end: int | None = None
-    groups: dict = field(default_factory=dict)
+    groups: dict[str, Any] = field(default_factory=dict)
     metadata: Any = None
     document: Optional["Document"] = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Set up groups and metadata."""
         # Allow groups to be used in comparisons:
         self.groups = self.token.groups
@@ -110,7 +116,7 @@ class CitationBase:
         if re.search("^_+$", self.groups.get("page", "") or ""):
             self.groups["page"] = None
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         """Simplified repr() to be more readable than full dataclass repr().
         Just shows 'FullCaseCitation("matched text", groups=...)'."""
         return (
@@ -153,7 +159,7 @@ class CitationBase:
             )
         )
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         """This method is inherited by all subclasses and should not be
         overridden. It implements object equality in exactly the same way as
         defined in an object's __hash__() function, which should be overridden
@@ -170,16 +176,16 @@ class CitationBase:
         pin_cite_span_start: int | None = None
         pin_cite_span_end: int | None = None
 
-    def corrected_citation(self):
+    def corrected_citation(self) -> str:
         """Return citation with any variations normalized."""
         return self.matched_text()
 
-    def corrected_citation_full(self):
+    def corrected_citation_full(self) -> str:
         """Return citation with any variations normalized, including extracted
         metadata if any."""
         return self.matched_text()
 
-    def dump(self) -> dict:
+    def dump(self) -> dict[str, Any]:
         """Return citation data for printing by dump_citations."""
         return {
             "groups": self.groups,
@@ -190,11 +196,11 @@ class CitationBase:
             },
         }
 
-    def matched_text(self):
+    def matched_text(self) -> str:
         """Text that identified this citation, such as '1 U.S. 1' or 'Id.'"""
         return str(self.token)
 
-    def span(self):
+    def span(self) -> tuple[int, int]:
         """Start and stop offsets in source text for matched_text()."""
         return (
             (
@@ -273,7 +279,7 @@ class ResourceCitation(CitationBase):
     # if in a valid range
     year: int | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Make iterables into tuples to make sure we're hashable."""
         self.exact_editions, self.variation_editions = _dedupe_editions(
             self.exact_editions, self.variation_editions
@@ -293,7 +299,7 @@ class ResourceCitation(CitationBase):
                     **{
                         "all_editions": sorted(
                             [asdict(e) for e in self.all_editions],
-                            key=lambda d: d["short_name"],  # type: ignore
+                            key=lambda d: d["short_name"],
                         ),
                         "class": type(self).__name__,
                     },
@@ -309,18 +315,18 @@ class ResourceCitation(CitationBase):
         month: str | None = None
         day: str | None = None
 
-    def add_metadata(self, document: "Document"):
+    def add_metadata(self, document: "Document") -> None:
         """Extract metadata from text before and after citation."""
         self.guess_edition()
 
-    def dump(self) -> dict:
+    def dump(self) -> dict[str, Any]:
         """Return citation data for printing by dump_citations."""
         return {
             **super().dump(),
             "year": self.year,
         }
 
-    def corrected_reporter(self):
+    def corrected_reporter(self) -> str:
         """Get official reporter string from edition_guess, if possible."""
         return (
             self.edition_guess.short_name
@@ -328,12 +334,13 @@ class ResourceCitation(CitationBase):
             else self.groups["reporter"]
         )
 
-    def corrected_citation(self):
+    def corrected_citation(self) -> str:
         """Return citation with corrected reporter and standardized page"""
         corrected = self.matched_text()
-        if self.edition_guess:
+        reporter = self.groups.get("reporter")
+        if self.edition_guess and reporter:
             corrected = corrected.replace(
-                self.groups.get("reporter"), self.edition_guess.short_name
+                reporter, self.edition_guess.short_name
             )
 
         corrected_page = self.corrected_page()
@@ -342,11 +349,11 @@ class ResourceCitation(CitationBase):
 
         return corrected
 
-    def corrected_page(self):
+    def corrected_page(self) -> str | None:
         """Can we standardize a page value?"""
-        page = self.groups.get("page")
+        page: str | None = self.groups.get("page")
         if page is None:
-            return
+            return None
 
         standard_reporter = ""
         if reporter := self.groups.get("reporter"):
@@ -360,7 +367,7 @@ class ResourceCitation(CitationBase):
 
         return page
 
-    def guess_edition(self):
+    def guess_edition(self) -> None:
         """Set edition_guess."""
         # Use exact matches if possible, otherwise try variations
         editions = self.exact_editions or self.variation_editions
@@ -393,7 +400,7 @@ class FullLawCitation(FullCitation):
         day: str | None = None
         month: str | None = None
 
-    def add_metadata(self, document: "Document"):
+    def add_metadata(self, document: "Document") -> None:
         """Extract metadata from text before and after citation."""
         # pylint: disable=import-outside-toplevel
         from eyecite.helpers import add_law_metadata
@@ -401,7 +408,7 @@ class FullLawCitation(FullCitation):
         add_law_metadata(self, document.words)
         super().add_metadata(document)
 
-    def corrected_citation_full(self):
+    def corrected_citation_full(self) -> str:
         """Return citation with any variations normalized, including extracted
         metadata if any."""
         parts = [self.corrected_citation()]
@@ -422,7 +429,7 @@ class FullLawCitation(FullCitation):
 class FullJournalCitation(FullCitation):
     """Citation to a source from `reporters_db/journals.json`."""
 
-    def add_metadata(self, document: "Document"):
+    def add_metadata(self, document: "Document") -> None:
         """Extract metadata from text before and after citation."""
         # pylint: disable=import-outside-toplevel
         from eyecite.helpers import add_journal_metadata
@@ -430,7 +437,7 @@ class FullJournalCitation(FullCitation):
         add_journal_metadata(self, document.words)
         super().add_metadata(document)
 
-    def corrected_citation_full(self):
+    def corrected_citation_full(self) -> str:
         """Return citation with any variations normalized, including extracted
         metadata if any."""
         parts = [self.corrected_citation()]
@@ -489,7 +496,7 @@ class CaseCitation(ResourceCitation):
         # the cite itself but can also be guessed from the reporter
         court: str | None = None
 
-    def guess_court(self):
+    def guess_court(self) -> None:
         """Set court based on reporter."""
         if not self.metadata.court and any(
             e.reporter.is_scotus for e in self.all_editions
@@ -509,7 +516,7 @@ class FullCaseCitation(CaseCitation, FullCitation):
     ```
     """
 
-    def is_parallel_citation(self, preceding: CaseCitation):
+    def is_parallel_citation(self, preceding: CaseCitation) -> None:
         """Check if preceding citation is parallel
 
         Args:
@@ -539,7 +546,7 @@ class FullCaseCitation(CaseCitation, FullCitation):
         resolved_case_name_short: str | None = None
         resolved_case_name: str | None = None
 
-    def add_metadata(self, document: "Document"):
+    def add_metadata(self, document: "Document") -> None:
         """Extract metadata from text before and after citation."""
         # pylint: disable=import-outside-toplevel
         from eyecite.helpers import (
@@ -563,7 +570,7 @@ class FullCaseCitation(CaseCitation, FullCitation):
         self.guess_court()
         super().add_metadata(document)
 
-    def corrected_citation_full(self):
+    def corrected_citation_full(self) -> str:
         """Return formatted version of extracted cite."""
         parts = []
         m = self.metadata
@@ -605,7 +612,7 @@ class ShortCaseCitation(CaseCitation):
 
         antecedent_guess: str | None = None
 
-    def corrected_citation_full(self):
+    def corrected_citation_full(self) -> str:
         """Return formatted version of extracted cite."""
         parts = []
         if self.metadata.antecedent_guess:
@@ -638,7 +645,7 @@ class SupraCitation(CitationBase):
         antecedent_guess: str | None = None
         volume: str | None = None
 
-    def formatted(self):
+    def formatted(self) -> str:
         """Return formatted version of extracted cite."""
         parts = []
         m = self.metadata
@@ -673,7 +680,7 @@ class IdCitation(CitationBase):
 
         pass
 
-    def formatted(self):
+    def formatted(self) -> str:
         """Return formatted version of extracted cite."""
         parts = ["id."]
         if self.metadata.pin_cite:
@@ -730,17 +737,19 @@ class Token(UserString):
     data: str
     start: int
     end: int
-    groups: dict = field(default_factory=dict, compare=False)
+    groups: dict[str, Any] = field(default_factory=dict, compare=False)
 
     @classmethod
-    def from_match(cls, m, extra, offset=0) -> "Token":
+    def from_match(
+        cls, m: "re.Match[str]", extra: dict[str, Any], offset: int = 0
+    ) -> "Token":
         """Return a token object based on a regular expression match.
         This gets called by TokenExtractor. By default, just use the
         entire matched string."""
         start, end = m.span(1)
-        # ignore "too many arguments" type error -- this is called
-        # by subclasses with additional attributes
-        return cls(  # type: ignore[call-arg]
+        # `extra` carries the additional attributes that subclasses declare,
+        # which is why this is a **kwargs call rather than a positional one.
+        return cls(
             m[1], start + offset, end + offset, groups=m.groupdict(), **extra
         )
 
@@ -772,7 +781,7 @@ class CitationToken(Token):
     variation_editions: Sequence[Edition] = field(default_factory=tuple)
     short: bool = False
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Make iterables into tuples to make sure we're hashable."""
         self.exact_editions, self.variation_editions = _dedupe_editions(
             self.exact_editions, self.variation_editions
@@ -790,10 +799,10 @@ class CitationToken(Token):
                 # _dedupe_editions).
                 self.exact_editions, self.variation_editions = (
                     _dedupe_editions(
-                        cast(tuple, self.exact_editions)
-                        + cast(tuple, other.exact_editions),
-                        cast(tuple, self.variation_editions)
-                        + cast(tuple, other.variation_editions),
+                        cast(tuple[Edition, ...], self.exact_editions)
+                        + cast(tuple[Edition, ...], other.exact_editions),
+                        cast(tuple[Edition, ...], self.variation_editions)
+                        + cast(tuple[Edition, ...], other.variation_editions),
                     )
                 )
                 return self
@@ -845,25 +854,25 @@ class TokenExtractor:
     # but this issue makes it inconvenient to specify the input types:
     # https://github.com/python/mypy/issues/5485
     constructor: Callable[..., Token]
-    extra: dict = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
     flags: int = 0
-    strings: list = field(default_factory=list)
+    strings: Sequence[str] = field(default_factory=list)
 
-    def get_matches(self, text):
+    def get_matches(self, text: str) -> Iterator["re.Match[str]"]:
         """Return match objects for all matches in text."""
         return self.compiled_regex.finditer(text)
 
-    def get_token(self, m, offset=0) -> Token:
+    def get_token(self, m: "re.Match[str]", offset: int = 0) -> Token:
         """For a given match object, return a Token."""
         return self.constructor(m, self.extra, offset)
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         """This needs to be hashable so we can remove redundant
         extractors returned by the pyahocorasick filter."""
         return hash(repr(self))
 
     @property
-    def compiled_regex(self):
+    def compiled_regex(self) -> "re.Pattern[str]":
         """Cache compiled regex as a property."""
         if not hasattr(self, "_compiled_regex"):
             self._compiled_regex = re.compile(self.regex, flags=self.flags)
@@ -877,7 +886,7 @@ class Resource(ResourceType):
 
     citation: FullCitation
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         """Resources are the same if their citations are semantically
         equivalent, as defined by their hash function.
 
@@ -894,7 +903,7 @@ class Resource(ResourceType):
             )
         )
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return self.__hash__() == other.__hash__()
 
 
@@ -919,7 +928,7 @@ class Document:
     emphasis_tags: list[tuple[str, int, int]] = field(default_factory=list)
     source_text: str = ""  # will be useful for the annotation step
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         from eyecite.utils import placeholder_markup
 
         if self.plain_text and not self.markup_text:
@@ -943,10 +952,10 @@ class Document:
             # Replace original tags (including their attributes) with same‐length placeholders
             # so that SpanUpdater’s offset calculations remain correct and aren’t skewed by
             # attribute characters (e.g., in id or index). ex. <span> <XXXX>
-            placeholder_markup = placeholder_markup(self.markup_text)
+            markup_placeholders = placeholder_markup(self.markup_text)
 
             self.plain_to_markup = SpanUpdater(
-                self.plain_text, placeholder_markup
+                self.plain_text, markup_placeholders
             )
             self.markup_to_plain = SpanUpdater(
                 self.markup_text, self.plain_text
@@ -968,7 +977,11 @@ class Document:
 
             self.source_text = self.markup_text
 
-    def identify_emphasis_tags(self):
+    def identify_emphasis_tags(self) -> None:
+        if not self.markup_text:
+            self.emphasis_tags = []
+            return
+
         pattern = re.compile(
             r"<(em|i)[^>]*>(.*?)</\1>", re.IGNORECASE | re.DOTALL
         )
@@ -977,7 +990,7 @@ class Document:
             for m in pattern.finditer(self.markup_text)
         ]
 
-    def tokenize(self, tokenizer):
+    def tokenize(self, tokenizer: "Tokenizer") -> None:
         """Tokenize the document and store the results in the document
         object"""
         self.words, self.citation_tokens = tokenizer.tokenize(self.plain_text)

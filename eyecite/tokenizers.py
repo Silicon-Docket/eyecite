@@ -8,6 +8,8 @@ from pathlib import Path
 from string import Template
 from typing import (
     Any,
+    Literal,
+    TypedDict,
 )
 
 import ahocorasick
@@ -48,8 +50,22 @@ from eyecite.regexes import (
 # our extractors. Also build a lookup of Editions by reporter string,
 # though that isn't directly used outside of tests.
 
-EXTRACTORS = []
-EDITIONS_LOOKUP = defaultdict(list)
+EXTRACTORS: list[TokenExtractor] = []
+EDITIONS_LOOKUP: defaultdict[str, list[Edition]] = defaultdict(list)
+
+
+class _EditionCluster(TypedDict):
+    """Everything gathered for one reporter regex while building EXTRACTORS.
+
+    See `_populate_reporter_extractors`, where each key is described in
+    context.
+    """
+
+    editions: list[Edition]
+    variations: list[Edition]
+    strings: set[str]
+    short: bool
+
 
 NOMINATIVE_REPORTER_NAMES = {
     "Thompson",
@@ -130,7 +146,7 @@ def _strip_ws(text: str) -> str:
     return _WHITESPACE_RE.sub("", text)
 
 
-def _populate_reporter_extractors():
+def _populate_reporter_extractors() -> None:
     """Populate EXTRACTORS and EDITIONS_LOOKUP."""
 
     # Set up regex replacement variables from reporters-db
@@ -139,7 +155,7 @@ def _populate_reporter_extractors():
     raw_regex_variables["page"][""] = rf"(?P<page>{PAGE_NUMBER_REGEX})"
     regex_variables = process_variables(raw_regex_variables)
 
-    def _substitute_edition(template, *edition_names):
+    def _substitute_edition(template: str, *edition_names: str) -> str:
         """Helper to replace $edition in template with edition_names."""
         edition = "|".join(_relax_ws(re.escape(e)) for e in edition_names)
         return Template(template).safe_substitute(edition=edition)
@@ -150,7 +166,7 @@ def _populate_reporter_extractors():
     # Keys in this dict will be regular expressions to handle a
     # particular reporter string, like (simplified)
     # r"(?P<volume>\d+) (?P<reporter>U\.S\.) (?P<page>\d+)"
-    editions_by_regex = defaultdict(
+    editions_by_regex: defaultdict[str, _EditionCluster] = defaultdict(
         # Values in this dict will be:
         lambda: {
             # Exact matches. If the regex is "\d+ U.S. \d+",
@@ -169,11 +185,11 @@ def _populate_reporter_extractors():
     )
 
     def _add_regex(
-        kind: str,
+        kind: Literal["editions", "variations"],
         reporters: list[str],
         edition: Edition,
         regex: str,
-    ):
+    ) -> None:
         """Helper to generate citations for a reporter
         and insert into editions_by_regex."""
         for reporter in reporters:
@@ -202,7 +218,7 @@ def _populate_reporter_extractors():
         edition_name: str,
         edition: Edition,
         variations: list[str],
-    ):
+    ) -> None:
         """Expand regex_templates and add to editions_by_regex."""
         for regex_template in regex_templates:
             regex_template = recursive_substitute(
@@ -424,18 +440,18 @@ class Tokenizer:
 
         return all_tokens, citation_tokens
 
-    def get_extractors(self, text: str):
+    def get_extractors(self, text: str) -> Iterable[TokenExtractor]:
         """Subclasses can override this to filter extractors based on text."""
         return self.extractors
 
-    def extract_tokens(self, text) -> Generator[Token, None, None]:
+    def extract_tokens(self, text: str) -> Generator[Token, None, None]:
         """Get all instances where an extractor matches the given text."""
         for extractor in self.get_extractors(text):
             for match in extractor.get_matches(text):
                 yield extractor.get_token(match)
 
     @staticmethod
-    def append_text(tokens, text):
+    def append_text(tokens: Tokens, text: str) -> None:
         """Split text into words, treating whitespace as a word, and append
         to tokens. NOTE this is a significant portion of total runtime of
         get_citations(), so benchmark if changing.
@@ -455,7 +471,7 @@ class AhocorasickTokenizer(Tokenizer):
     the target text contains one of the strings from
     TokenExtractor.strings."""
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Set up helpers to narrow down possible extractors."""
         # Build a set of all extractors that don't list required strings
         self.unfiltered_extractors = {e for e in EXTRACTORS if not e.strings}
@@ -534,14 +550,16 @@ class HyperscanTokenizer(Tokenizer):
     # can be stored.
     cache_dir: str | None = None
 
-    def extract_tokens(self, text) -> Generator[Token, None, None]:
+    def extract_tokens(self, text: str) -> Generator[Token, None, None]:
         """Extract tokens via hyperscan."""
         # Get all matches, with byte offsets because hyperscan uses
         # bytes instead of unicode:
         text_bytes = text.encode("utf8")
-        matches = []
+        matches: list[tuple[TokenExtractor, tuple[int, int]]] = []
 
-        def on_match(index, start, end, flags, context):
+        def on_match(
+            index: int, start: int, end: int, flags: Any, context: Any
+        ) -> None:
             matches.append((self.extractors[index], (start, end)))
 
         self.hyperscan_db.scan(text_bytes, match_event_handler=on_match)
@@ -577,7 +595,7 @@ class HyperscanTokenizer(Tokenizer):
                     yield extractor.get_token(m, offset=start)
 
     @property
-    def hyperscan_db(self):
+    def hyperscan_db(self) -> Any:
         """Compile extractors into a hyperscan DB. Use a cache file
         if we've compiled this set before."""
         if not hasattr(self, "_db"):
@@ -589,14 +607,14 @@ class HyperscanTokenizer(Tokenizer):
 
             flag_conversion = {re.I: hyperscan.HS_FLAG_CASELESS}
 
-            def convert_flags(re_flags):
+            def convert_flags(re_flags: int) -> int:
                 hyperscan_flags = 0
                 for re_flag, hyperscan_flag in flag_conversion.items():
                     if re_flags & re_flag:
                         hyperscan_flags |= hyperscan_flag
                 return hyperscan_flags
 
-            def convert_regex(regex):
+            def convert_regex(regex: str) -> bytes:
                 # hyperscan doesn't understand repetition flags like {,3},
                 # so replace with {0,3}:
                 regex = re.sub(r"\{,(\d+)\}", r"{0,\1}", regex)
@@ -642,12 +660,15 @@ class HyperscanTokenizer(Tokenizer):
                         # invalid.
                         pass
 
-                    try:
-                        # at some point Scratch became necessary --
-                        # https://github.com/darvid/python-hyperscan/issues/50#issuecomment-1386243477
-                        hyperscan_db.scratch = hyperscan.Scratch(hyperscan_db)
-                    except AttributeError:
-                        pass
+                    if hyperscan_db is not None:
+                        try:
+                            # at some point Scratch became necessary --
+                            # https://github.com/darvid/python-hyperscan/issues/50#issuecomment-1386243477
+                            hyperscan_db.scratch = hyperscan.Scratch(
+                                hyperscan_db
+                            )
+                        except AttributeError:
+                            pass
 
             if not hyperscan_db:
                 # No cache, so compile database.

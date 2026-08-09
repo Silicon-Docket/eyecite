@@ -10,11 +10,37 @@ Features:
 Changes:
 - CI: the benchmark now works on fork and Dependabot PRs, with commenting and artifact pushes split into a separate privileged workflow, and fork PRs gated behind a `run-benchmark` label. #332
 - CI: benchmark runs are superseded when a PR is updated, time out after 15 minutes, and pin their third-party action to a commit SHA. #332
+- CI: mypy settings moved from `setup.cfg` to `[tool.mypy]` in
+  `pyproject.toml` (finishing the migration `setup.cfg` was holding open), and
+  mypy upgraded from the 1.x pin in the lockfile to 2.3. `mypy` with no
+  arguments now checks the same files CI does.
+- CI: the type checker actually checks the library now. `eyecite/` is fully
+  annotated and runs under a near-`--strict` configuration (`disallow_untyped_defs`,
+  `disallow_any_generics`, `check_untyped_defs`, `warn_unreachable`,
+  `strict_equality`, `warn_unused_ignores` and friends), checked against
+  Python 3.10 -- the oldest version we support -- so annotations that only
+  work on a newer interpreter fail here rather than for a user. This is
+  user-visible for anyone type-checking against eyecite's `py.typed` marker:
+  previously-unannotated public methods now have real signatures. The tests
+  and benchmark are still checked, but are not held to the annotation
+  requirements the library is.
+- CI: lint runs mypy even when pre-commit fails, so one push reports both,
+  and caches `.mypy_cache` between runs.
 
 Fixes:
 - Fix 2 `TypeError`s raised in `get_citations(markup_text=...)` when
   `clean_steps` was omitted or lacked `"html"`. The documented fallback that
   prepends the `html` step was both unreachable and broken.
+- `ResourceCitation.corrected_citation()` no longer raises a `TypeError` when
+  a citation has an `edition_guess` but no `reporter` group; it now skips the
+  reporter substitution instead.
+- `Document.identify_emphasis_tags()` no longer raises a `TypeError` when
+  `markup_text` is `None`; it now yields no emphasis tags.
+- Mock citations from `eyecite.test_factories` no longer carry `None` as their
+  token text. `law_citation()` called with no `source_text` now uses the
+  reporter (matching `case_citation()`/`journal_citation()`, which already
+  built one), and the token-only factories use `""`. Citation hashes and
+  equality are unaffected -- neither depends on the token text.
 
 ## Current
 

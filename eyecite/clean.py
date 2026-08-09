@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterable
 import lxml.html
 
 
-def clean_text(text, steps: Iterable[str | Callable[[str], str]]) -> str:
+def clean_text(text: str, steps: Iterable[str | Callable[[str], str]]) -> str:
     """Given a list of "cleaning" functions, apply each in sequence to a
     given text string and return the result. Steps may be the names of
     functions in `eyecite.clean`, or other custom callables. You may wish to
@@ -21,7 +21,7 @@ def clean_text(text, steps: Iterable[str | Callable[[str], str]]) -> str:
     """
     for step in steps:
         if step in cleaners_lookup:
-            step_func = cleaners_lookup[step]  # type: ignore
+            step_func = cleaners_lookup[step]
         elif callable(step):
             step_func = step
         else:
@@ -31,7 +31,7 @@ def clean_text(text, steps: Iterable[str | Callable[[str], str]]) -> str:
             )
         text = step_func(text)
 
-    return text  # type: ignore
+    return text
 
 
 def html(html_content: str) -> str:

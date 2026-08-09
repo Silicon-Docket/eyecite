@@ -1,9 +1,9 @@
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from difflib import SequenceMatcher
 from functools import partial
 from logging import getLogger
-from typing import Any
+from typing import Any, cast
 
 import fast_diff_match_patch
 
@@ -33,7 +33,9 @@ class SpanUpdater:
     10
     """
 
-    def __init__(self, text_before, text_after, use_dmp=True):
+    def __init__(
+        self, text_before: str, text_after: str, use_dmp: bool = True
+    ) -> None:
         """To set up, we need to populate self.offsets and self.updaters:
             >>> SpanUpdater(text_before, text_after).offsets
             [0, 4]
@@ -44,17 +46,19 @@ class SpanUpdater:
         """
 
         # helpers for the two kinds of updates we need to apply to offsets:
-        def shift_offset(offset, delta):
+        def shift_offset(offset: int, delta: int) -> int:
             return offset + delta
 
-        def replace_offset(offset, new_offset):
+        def replace_offset(offset: int, new_offset: int) -> int:
             return new_offset
 
         # diff the two strings and set self.offsets and self.updaters:
         offset = 0
         delta = 0
-        self.offsets = offsets = []
-        self.updaters = updaters = []
+        self.offsets: list[int] = []
+        self.updaters: list[Callable[[int], int]] = []
+        offsets = self.offsets
+        updaters = self.updaters
         get_diff_steps = (
             self.get_diff_steps if use_dmp else self.get_diff_steps_builtin
         )
@@ -79,7 +83,7 @@ class SpanUpdater:
                 delta -= amount
 
     @staticmethod
-    def get_diff_steps(a: str, b: str):
+    def get_diff_steps(a: str, b: str) -> Iterable[tuple[str, int]]:
         """Yield steps to turn a into b. Example:
             >>> list(SpanUpdater.get_diff_steps("12 34 56", "12 78 34"))
             [('=', 3), ('+', 3), ('=', 2), ('-', 3)]
@@ -88,8 +92,11 @@ class SpanUpdater:
         two characters, delete three characters.
         """
         try:
-            return fast_diff_match_patch.diff(
-                a, b, timelimit=0, checklines=False, cleanup="No"
+            return cast(
+                Iterable[tuple[str, int]],
+                fast_diff_match_patch.diff(
+                    a, b, timelimit=0, checklines=False, cleanup="No"
+                ),
             )
         except AttributeError as e:
             raise AttributeError(
@@ -99,7 +106,7 @@ class SpanUpdater:
             ) from e
 
     @staticmethod
-    def get_diff_steps_builtin(a: str, b: str):
+    def get_diff_steps_builtin(a: str, b: str) -> Iterator[tuple[str, int]]:
         """Same as get_diff_steps but using the builtin difflib.
         Much slower but potentially useful for debugging."""
         diffs = SequenceMatcher(a=a, b=b, autojunk=False)
@@ -114,7 +121,9 @@ class SpanUpdater:
             elif operation == "equal":
                 yield "=", a2 - a1
 
-    def update(self, offset, bisect):
+    def update(
+        self, offset: int, bisect: Callable[[list[int], int], int]
+    ) -> int:
         """Shift an offset left or right."""
         index = bisect(self.offsets, offset) - 1
         updater = self.updaters[index]

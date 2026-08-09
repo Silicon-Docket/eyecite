@@ -1,29 +1,31 @@
+from collections.abc import Iterable
+
 # *** Helpers for building regexes: ***
 
 
-def space_boundaries_re(regex):
+def space_boundaries_re(regex: str) -> str:
     """Wrap regex with space or end of string."""
     return rf"(?:^|\s)({regex})(?:\s|$)"
 
 
-def strip_punctuation_re(regex):
+def strip_punctuation_re(regex: str) -> str:
     """Wrap regex with punctuation pattern."""
     return rf"{PUNCTUATION_REGEX}{regex}{PUNCTUATION_REGEX}"
 
 
-def nonalphanum_boundaries_re(regex):
+def nonalphanum_boundaries_re(regex: str) -> str:
     """Wrap regex to require non-alphanumeric characters on left and right."""
     return rf"(?:^|[^a-zA-Z0-9])({regex})(?:[^a-zA-Z0-9]|$)"
 
 
-def short_cite_re(regex):
+def short_cite_re(regex: str) -> str:
     """Convert a full citation regex into a short citation regex.
     Currently this just means we turn '(?P<reporter>...),? (?P<page>...'
     to r'(?P<reporter>...),? at\\s(p\\.)? (?P<page>...'"""
     return regex.replace(r"(?P<page>", r"at\s?(p(\.|age)?)? (?P<page>")
 
 
-def reference_pin_cite_re(regexes):
+def reference_pin_cite_re(regexes: Iterable[str]) -> str:
     """Create a reference pin-cite regex pattern
 
     Args:

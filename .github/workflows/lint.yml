@@ -9,6 +9,9 @@ on:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    # Both steps are well under a minute in practice; this caps a hung run
+    # far short of the 6 hour default.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -24,11 +27,42 @@ jobs:
           version: "0.7.x"
 
       - name: Install Python dependencies
+        # `!cancelled()` here and on the two steps below: a formatting nit
+        # caught by pre-commit should not hide the type errors from the same
+        # push, so both results land on the first run rather than one per
+        # round trip. Not `always()`, which would keep running these after the
+        # `cancel-in-progress` below cancels a superseded run.
+        if: ${{ !cancelled() }}
         run: |
           uv sync --frozen
           source .venv/bin/activate
           echo "$VIRTUAL_ENV/bin" >> $GITHUB_PATH
           echo "VIRTUAL_ENV=$VIRTUAL_ENV" >> $GITHUB_ENV
 
+      # mypy's incremental cache makes a warm run several times faster than a
+      # cold one. The key covers the resolved dependency set and the mypy
+      # settings themselves, since either invalidates the cached analysis;
+      # `github.sha` keeps every run writing a fresh entry, with the
+      # restore-keys falling back to the most recent compatible cache.
+      - name: Cache mypy results
+        if: ${{ !cancelled() }}
+        uses: actions/cache@v4
+        with:
+          path: .mypy_cache
+          key: mypy-${{ runner.os }}-${{ hashFiles('uv.lock', 'pyproject.toml') }}-${{ github.sha }}
+          restore-keys: |
+            mypy-${{ runner.os }}-${{ hashFiles('uv.lock', 'pyproject.toml') }}-
+            mypy-${{ runner.os }}-
+
+      # No path argument: the files to check are `tool.mypy.files` in
+      # pyproject.toml, so this matches what a bare `mypy` does locally.
       - name: mypy Static Type Checker
-        run: mypy .
+        if: ${{ !cancelled() }}
+        run: mypy
+
+# Cancel superseded runs for pull requests (head_ref) only, matching
+# tests.yml. See:
+# https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#example-using-a-fallback-value
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
