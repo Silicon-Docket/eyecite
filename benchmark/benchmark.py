@@ -10,7 +10,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
-from matplotlib import pyplot as plt  # type: ignore
+from matplotlib import pyplot as plt
 
 from eyecite import get_citations
 

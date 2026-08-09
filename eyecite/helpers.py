@@ -814,7 +814,7 @@ def strip_stop_words(text: str) -> str:
     if ";" in text:
         text = text.split(";")[1]
     return (
-        re.sub(  # type: ignore
+        re.sub(
             STOP_WORD_REGEX,
             "",
             text.strip(", "),
@@ -827,7 +827,7 @@ def strip_stop_words(text: str) -> str:
 
 def convert_html_to_plain_text_and_loc(
     document: Document, results: list[tuple[str, int, int]]
-) -> tuple:
+) -> tuple[str, int, int]:
     """A helper function to convert emphasis tags to plain text and location
 
     Args:
@@ -982,14 +982,14 @@ def extract_pin_cite(
 
 
 def match_on_tokens(
-    words,
-    start_index,
-    regex,
-    prefix="",
-    strings_only=False,
-    forward=True,
-    flags=re.X,
-):
+    words: Tokens,
+    start_index: int,
+    regex: str,
+    prefix: str = "",
+    strings_only: bool = False,
+    forward: bool = True,
+    flags: int = re.X,
+) -> "re.Match[str] | None":
     """Scan forward or backward starting from the given index, up to max_chars.
     Return result of matching regex against token text.
     If prefix is provided, start from that text and then add token text.

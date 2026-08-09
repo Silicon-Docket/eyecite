@@ -1,5 +1,8 @@
+from typing import Any, TypeVar
+
 from eyecite.helpers import get_year
 from eyecite.models import (
+    CaseCitation,
     CaseReferenceToken,
     CitationToken,
     FullCaseCitation,
@@ -8,6 +11,7 @@ from eyecite.models import (
     IdCitation,
     IdToken,
     ReferenceCitation,
+    ResourceCitation,
     SectionToken,
     ShortCaseCitation,
     SupraCitation,
@@ -16,10 +20,20 @@ from eyecite.models import (
 )
 from eyecite.tokenizers import EDITIONS_LOOKUP
 
+# So that each factory below returns the concrete citation class it was asked
+# for, rather than the ResourceCitation base class.
+ResourceCitationT = TypeVar("ResourceCitationT", bound=ResourceCitation)
+
 
 def resource_citation(
-    cls, source_text, reporter, short=False, year=None, index=0, **kwargs
-):
+    cls: type[ResourceCitationT],
+    source_text: str,
+    reporter: str,
+    short: bool = False,
+    year: int | None = None,
+    index: int = 0,
+    **kwargs: Any,
+) -> ResourceCitationT:
     """Create a mock ResourceCitation."""
     metadata = kwargs.pop("metadata", {})
     groups = kwargs.pop("groups", {})
@@ -46,13 +60,15 @@ def resource_citation(
 
 
 def case_citation(
-    source_text=None,
-    page="1",
-    reporter="U.S.",
-    volume="1",
-    short=False,
-    **kwargs,
-):
+    source_text: str | None = None,
+    # `page`/`volume` accept None so that tests can build citations that are
+    # missing them, the way real-world cites sometimes are.
+    page: str | None = "1",
+    reporter: str = "U.S.",
+    volume: str | None = "1",
+    short: bool = False,
+    **kwargs: Any,
+) -> CaseCitation:
     """Convenience function for creating mock CaseCitation objects."""
     metadata = kwargs.setdefault("metadata", {})
     groups = kwargs.setdefault("groups", {})
@@ -69,21 +85,23 @@ def case_citation(
 
 
 def law_citation(
-    source_text=None,
-    reporter="Mass. Gen. Laws",
-    **kwargs,
-):
+    source_text: str | None = None,
+    reporter: str = "Mass. Gen. Laws",
+    **kwargs: Any,
+) -> FullLawCitation:
     """Convenience function for creating mock FullLawCitation objects."""
-    return resource_citation(FullLawCitation, source_text, reporter, **kwargs)
+    return resource_citation(
+        FullLawCitation, source_text or reporter, reporter, **kwargs
+    )
 
 
 def journal_citation(
-    source_text=None,
-    page="1",
-    reporter="Minn. L. Rev.",
-    volume="1",
-    **kwargs,
-):
+    source_text: str | None = None,
+    page: str | None = "1",
+    reporter: str = "Minn. L. Rev.",
+    volume: str | None = "1",
+    **kwargs: Any,
+) -> FullJournalCitation:
     """Convenience function for creating mock CaseCitation objects."""
     groups = kwargs.setdefault("groups", {})
     if not source_text:
@@ -95,23 +113,33 @@ def journal_citation(
     )
 
 
-def id_citation(source_text=None, index=0, **kwargs):
+def id_citation(
+    source_text: str | None = None, index: int = 0, **kwargs: Any
+) -> IdCitation:
     """Convenience function for creating mock IdCitation objects."""
-    return IdCitation(IdToken(source_text, 0, 99), index, **kwargs)
+    return IdCitation(IdToken(source_text or "", 0, 99), index, **kwargs)
 
 
-def reference_citation(source_text=None, index=0, **kwargs):
+def reference_citation(
+    source_text: str | None = None, index: int = 0, **kwargs: Any
+) -> ReferenceCitation:
     """Convenience function for creating mock ReferenceCitation objects."""
     return ReferenceCitation(
-        CaseReferenceToken(source_text, 0, 99), index, **kwargs
+        CaseReferenceToken(source_text or "", 0, 99), index, **kwargs
     )
 
 
-def unknown_citation(source_text=None, index=0, **kwargs):
+def unknown_citation(
+    source_text: str | None = None, index: int = 0, **kwargs: Any
+) -> UnknownCitation:
     """Convenience function for creating mock UnknownCitation objects."""
-    return UnknownCitation(SectionToken(source_text, 0, 99), index, **kwargs)
+    return UnknownCitation(
+        SectionToken(source_text or "", 0, 99), index, **kwargs
+    )
 
 
-def supra_citation(source_text=None, index=0, **kwargs):
+def supra_citation(
+    source_text: str | None = None, index: int = 0, **kwargs: Any
+) -> SupraCitation:
     """Convenience function for creating mock SupraCitation objects."""
-    return SupraCitation(SupraToken(source_text, 0, 99), index, **kwargs)
+    return SupraCitation(SupraToken(source_text or "", 0, 99), index, **kwargs)

@@ -375,7 +375,7 @@ def _extract_id_citation(
 
 def find_reference_citations_from_markup(
     document: Document,
-    citations: list,
+    citations: list[CitationBase],
 ) -> list[ReferenceCitation]:
     """Use HTML/XML style tags and parties names to find ReferenceCitations
 

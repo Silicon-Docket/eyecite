@@ -496,6 +496,25 @@ If you would like to create mock citation objects to assist you in writing your 
     )
 
 
+Linting and type checking
+=========================
+Formatting and linting are handled by `ruff <https://docs.astral.sh/ruff/>`_ via
+pre-commit, and static type checking by `mypy <https://mypy.readthedocs.io/>`_.
+Both run in CI on every pull request. To run them locally::
+
+    uv run pre-commit run --all-files
+    uv run mypy
+
+mypy needs no arguments: the files it checks, and its settings, live under
+``[tool.mypy]`` in ``pyproject.toml``.
+
+The ``eyecite`` package itself is fully annotated and checked under a
+near-``--strict`` configuration, against Python 3.10 (the oldest version we
+support). New code in the library needs annotations. The tests and the
+benchmark script are checked too, but are not held to that standard, so adding
+a test case does not mean writing signatures for it.
+
+
 Development
 ===========
 When a pull request is generated for changes from changes to eyecite, a github
